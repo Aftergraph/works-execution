@@ -1,0 +1,43 @@
+name: CEF Public Source Recovery
+on:
+  push:
+    branches: [cef/source-recovery-20261217]
+    paths: ['.github/workflows/cef-source-recovery.yml']
+permissions:
+  contents: read
+concurrency:
+  group: cef-public-source-recovery
+  cancel-in-progress: false
+jobs:
+  export:
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 292c737f6ab5e3001ec8a877dc73cb24c97b860e
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Export public immutable inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          ulimit -v 4194304
+          test "$(git rev-parse HEAD)" = 292c737f6ab5e3001ec8a877dc73cb24c97b860e
+          test "$(git rev-parse HEAD^{tree})" = d673bca7633733206d95908b2a0529d9354751ef
+          test "$(git ls-files | wc -l)" -eq 605
+          out="$RUNNER_TEMP/cef-recovery"
+          mkdir "$out"
+          git ls-tree -r --full-tree HEAD > "$out/git-tree.txt"
+          git ls-files -z | tar --null -T - -czf "$out/works-source.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 --max-filesize 70000000 https://go.dev/dl/go1.26.0.linux-amd64.tar.gz -o "$out/go1.26.0.linux-amd64.tar.gz"
+          (cd "$out"; printf '%s  %s\n' aac1b08a0fb0c4e0a7c1555beb7b59180b05dfc5a3d62e40e9de90cd42f88235 go1.26.0.linux-amd64.tar.gz | sha256sum -c -; sha256sum git-tree.txt works-source.tar.gz go1.26.0.linux-amd64.tar.gz > SHA256SUMS; cat SHA256SUMS)
+          test "$(du -sb "$out" | cut -f1)" -le 104857600
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: cef-public-works-go126-recovery
+          path: ${{ runner.temp }}/cef-recovery/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
